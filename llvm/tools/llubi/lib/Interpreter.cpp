@@ -116,7 +116,7 @@ static bool violatesDereferenceableBytesAttr(const AnyValue &V, uint64_t Bytes,
   if (!MO)
     return true;
 
-  if (MO->getState() == MemoryObjectState::Freed)
+  if (MO->getState() == MemoryObjectState::Freed || MO->isInaccessible())
     return true;
 
   const APInt &PtrAddr = Ptr.address();
@@ -261,12 +261,33 @@ class InstExecutor : public InstVisitor<InstExecutor, void>,
     return Val;
   }
 
-  APFloat maxnumWithSNaNQuieting(const APFloat &LHS, const APFloat &RHS) {
-    return maxnum(maybeQuietSNaN(LHS), maybeQuietSNaN(RHS));
-  }
-
-  APFloat minnumWithSNaNQuieting(const APFloat &LHS, const APFloat &RHS) {
-    return minnum(maybeQuietSNaN(LHS), maybeQuietSNaN(RHS));
+  APFloat applyFPMinMax(Intrinsic::ID IID, const APFloat &LHS,
+                        const APFloat &RHS, bool NoSignedZeros) {
+    if (NoSignedZeros && LHS.isZero() && RHS.isZero() &&
+        LHS.isNegative() != RHS.isNegative() && Ctx.mayUseNonDeterminism())
+      return Ctx.getRandomBool() ? LHS : RHS;
+    switch (IID) {
+    case Intrinsic::maximum:
+    case Intrinsic::vector_reduce_fmaximum:
+      return maximum(LHS, RHS);
+    case Intrinsic::minimum:
+    case Intrinsic::vector_reduce_fminimum:
+      return minimum(LHS, RHS);
+    case Intrinsic::maximumnum:
+    case Intrinsic::vector_reduce_fmaximumnum:
+      return maximumnum(LHS, RHS);
+    case Intrinsic::minimumnum:
+    case Intrinsic::vector_reduce_fminimumnum:
+      return minimumnum(LHS, RHS);
+    case Intrinsic::maxnum:
+    case Intrinsic::vector_reduce_fmax:
+      return maxnum(maybeQuietSNaN(LHS), maybeQuietSNaN(RHS));
+    case Intrinsic::minnum:
+    case Intrinsic::vector_reduce_fmin:
+      return minnum(maybeQuietSNaN(LHS), maybeQuietSNaN(RHS));
+    default:
+      llvm_unreachable("Unexpected FP min/max intrinsic ID");
+    }
   }
 
   void addPropagatedNaNCandidates(SmallVectorImpl<APFloat> &Candidates,
@@ -1162,6 +1183,10 @@ public:
       handleAttributes(RetTy, RetVal, AttrsAtCallSite, AttrsAtCallee);
       handleMetadata(RetTy, RetVal, CB);
     }
+    if (CurrentFrame->HasInaccessibleStackObjects) {
+      setFrameStackInaccessible(*CurrentFrame, false);
+      CurrentFrame->HasInaccessibleStackObjects = false;
+    }
     setResult(CB, std::move(RetVal));
 
     for (auto &ByValArg : CurrentFrame->CalleeByValArgs)
@@ -1274,30 +1299,34 @@ public:
       return Res ? *Res : AnyValue::poison();
     }
     case Intrinsic::vector_reduce_fadd:
-    case Intrinsic::vector_reduce_fmul:
+    case Intrinsic::vector_reduce_fmul: {
+      AnyValue Res = Args[0];
+      for (const auto &V : Args[1].asAggregate()) {
+        Res = visitFPBinOpWithResult(
+            RetTy, FMF, Res, V,
+            [IID](const APFloat &LHS, const APFloat &RHS) -> APFloat {
+              return IID == Intrinsic::vector_reduce_fadd ? LHS + RHS
+                                                          : LHS * RHS;
+            });
+        if (Res.isPoison())
+          return Res;
+      }
+      return Res;
+    }
     case Intrinsic::vector_reduce_fmaximum:
     case Intrinsic::vector_reduce_fminimum:
     case Intrinsic::vector_reduce_fmaximumnum:
     case Intrinsic::vector_reduce_fminimumnum: {
       const auto DenormMode = getCurrentDenormalMode(RetTy);
-      const bool HasStart = IID == Intrinsic::vector_reduce_fadd ||
-                            IID == Intrinsic::vector_reduce_fmul;
-      const AnyValue &Vector = HasStart ? Args[1] : Args[0];
+      FastMathFlags InputFMF = FMF;
+      // FP min/max reductions handle nsz during pairwise comparison.
+      InputFMF.setNoSignedZeros(false);
       std::optional<APFloat> Res;
-      if (HasStart) {
-        if (Args[0].isPoison())
-          return AnyValue::poison();
-        const AnyValue ValidatedStart =
-            handleFMFFlags(Args[0], FMF, /*IsInput=*/true);
-        if (ValidatedStart.isPoison())
-          return AnyValue::poison();
-        Res = handleDenormal(ValidatedStart.asFloat(), DenormMode.Input,
-                             /*IsInput=*/true);
-      }
-      for (const auto &V : Vector.asAggregate()) {
+      for (const auto &V : Args[0].asAggregate()) {
         if (V.isPoison())
           return AnyValue::poison();
-        const AnyValue ValidatedOp = handleFMFFlags(V, FMF, /*IsInput=*/true);
+        const AnyValue ValidatedOp =
+            handleFMFFlags(V, InputFMF, /*IsInput=*/true);
         if (ValidatedOp.isPoison())
           return AnyValue::poison();
         APFloat Op = handleDenormal(ValidatedOp.asFloat(), DenormMode.Input,
@@ -1306,28 +1335,7 @@ public:
           Res = std::move(Op);
           continue;
         }
-        switch (IID) {
-        case Intrinsic::vector_reduce_fadd:
-          *Res = *Res + Op;
-          break;
-        case Intrinsic::vector_reduce_fmul:
-          *Res = *Res * Op;
-          break;
-        case Intrinsic::vector_reduce_fmaximum:
-          *Res = maximum(*Res, Op);
-          break;
-        case Intrinsic::vector_reduce_fminimum:
-          *Res = minimum(*Res, Op);
-          break;
-        case Intrinsic::vector_reduce_fmaximumnum:
-          *Res = maximumnum(*Res, Op);
-          break;
-        case Intrinsic::vector_reduce_fminimumnum:
-          *Res = minimumnum(*Res, Op);
-          break;
-        default:
-          llvm_unreachable("Unexpected intrinsic ID");
-        }
+        *Res = applyFPMinMax(IID, *Res, Op, FMF.noSignedZeros());
       }
       assert(Res.has_value());
       const AnyValue ValidatedRes =
@@ -1338,15 +1346,17 @@ public:
           handleDenormal(ValidatedRes.asFloat(), DenormMode.Output,
                          /*IsInput=*/false);
       SmallVector<const APFloat *, 8> InputVec;
-      InputVec.reserve(Vector.asAggregate().size());
+      InputVec.reserve(Args[0].asAggregate().size());
       transform(
-          Vector.asAggregate(), std::back_inserter(InputVec),
+          Args[0].asAggregate(), std::back_inserter(InputVec),
           [](const AnyValue &V) -> const APFloat * { return &V.asFloat(); });
       return applyNaNPropagation(FRes, InputVec);
     }
     case Intrinsic::vector_reduce_fmax:
     case Intrinsic::vector_reduce_fmin: {
       const auto DenormMode = getCurrentDenormalMode(RetTy);
+      FastMathFlags InputFMF = FMF;
+      InputFMF.setNoSignedZeros(false);
       const auto &Vector = Args[0].asAggregate();
       SmallVector<APFloat, 8> InputFloats;
       SmallVector<const APFloat *, 8> InputVec;
@@ -1355,7 +1365,8 @@ public:
       for (const auto &V : Vector) {
         if (V.isPoison())
           return AnyValue::poison();
-        const AnyValue ValidatedOp = handleFMFFlags(V, FMF, /*IsInput=*/true);
+        const AnyValue ValidatedOp =
+            handleFMFFlags(V, InputFMF, /*IsInput=*/true);
         if (ValidatedOp.isPoison())
           return AnyValue::poison();
         InputFloats.push_back(handleDenormal(
@@ -1376,10 +1387,8 @@ public:
             ++RHSIdx;
         }
 
-        APFloat Res =
-            IID == Intrinsic::vector_reduce_fmax
-                ? maxnumWithSNaNQuieting(Worklist[LHSIdx], Worklist[RHSIdx])
-                : minnumWithSNaNQuieting(Worklist[LHSIdx], Worklist[RHSIdx]);
+        APFloat Res = applyFPMinMax(IID, Worklist[LHSIdx], Worklist[RHSIdx],
+                                    FMF.noSignedZeros());
         if (LHSIdx < RHSIdx)
           std::swap(LHSIdx, RHSIdx);
         Worklist.erase(Worklist.begin() + LHSIdx);
@@ -1536,6 +1545,11 @@ public:
                                      [](const Provenance &) { return true; });
       assert(MO && "Memory object accessed by lifetime intrinsic should be "
                    "always valid.");
+      if (MO->isInaccessible()) {
+        reportImmediateUB() << "Try to access an inaccessible memory object: "
+                            << Ptr.asPointer() << ".";
+        return AnyValue();
+      }
       if (IID == Intrinsic::lifetime_start) {
         MO->setState(MemoryObjectState::Alive);
         fill(MO->getBytes(), Byte::undef());
@@ -2010,25 +2024,12 @@ public:
     case Intrinsic::minimum:
     case Intrinsic::maximumnum:
     case Intrinsic::minimumnum: {
+      FastMathFlags InputFMF = FMF;
+      InputFMF.setNoSignedZeros(false);
       return visitFPBinOpWithResult(
-          RetTy, FMF, Args[0], Args[1],
+          RetTy, InputFMF, Args[0], Args[1],
           [&](const APFloat &LHS, const APFloat &RHS) -> APFloat {
-            switch (IID) {
-            case Intrinsic::maximum:
-              return maximum(LHS, RHS);
-            case Intrinsic::minimum:
-              return minimum(LHS, RHS);
-            case Intrinsic::maximumnum:
-              return maximumnum(LHS, RHS);
-            case Intrinsic::minimumnum:
-              return minimumnum(LHS, RHS);
-            case Intrinsic::maxnum:
-              return maxnumWithSNaNQuieting(LHS, RHS);
-            case Intrinsic::minnum:
-              return minnumWithSNaNQuieting(LHS, RHS);
-            default:
-              llvm_unreachable("Unexpected intrinsic ID");
-            }
+            return applyFPMinMax(IID, LHS, RHS, FMF.noSignedZeros());
           });
     }
     case Intrinsic::fptosi_sat:
@@ -2432,6 +2433,21 @@ public:
     }
   }
 
+  void setFrameStackInaccessible(Frame &F, bool Inaccessible) {
+    for (auto &Obj : F.Allocas) {
+      assert(Obj->isInaccessible() != Inaccessible &&
+             "Unexpected stack object accessibility state.");
+      Obj->setIsInaccessible(Inaccessible);
+    }
+    if (F.LastFrame) {
+      for (auto &Obj : F.LastFrame->CalleeByValArgs) {
+        assert(Obj->isInaccessible() != Inaccessible &&
+               "Unexpected byval object accessibility state.");
+        Obj->setIsInaccessible(Inaccessible);
+      }
+    }
+  }
+
   void enterCall(CallBase &CB) {
     Function *Callee = CB.getCalledFunction();
     // TODO: handle initializes
@@ -2480,9 +2496,15 @@ public:
     assert(
         Callee->getFunctionType() == CB.getFunctionType() &&
         "Expected the callee function type to match the call site signature.");
+    if (!Callee->isIntrinsic() &&
+        Callee->getCallingConv() != CB.getCallingConv()) {
+      reportImmediateUB()
+          << "Mismatched calling convention between callee and callsite.";
+      return;
+    }
 
-    // Handle parameter attributes (Attributes from resolved callee should be
-    // applied if available).
+    // Copy byval arguments before marking caller stack objects inaccessible on
+    // tail calls.
     for (auto [I, Arg] : enumerate(CB.args())) {
       Type *ArgTy = Arg->getType();
       AnyValue &ArgVal = CalleeArgs[I];
@@ -2548,8 +2570,24 @@ public:
           ArgVal = Ctx.deriveFromMemoryObject(std::move(Obj));
         }
       }
+    }
+
+    if (CB.isTailCall()) {
+      setFrameStackInaccessible(*CurrentFrame, true);
+      CurrentFrame->HasInaccessibleStackObjects = true;
+    }
+
+    // Handle parameter attributes (Attributes from resolved callee should be
+    // applied if available).
+    for (auto [I, Arg] : enumerate(CB.args())) {
+      Type *ArgTy = Arg->getType();
+      AnyValue &ArgVal = CalleeArgs[I];
+      AttributeSet AttrsAtCallSite = CB.getParamAttributes(I);
+      AttributeSet AttrsAtCallee = Callee->getAttributes().getParamAttrs(I);
       handleAttributes(ArgTy, ArgVal, AttrsAtCallSite, AttrsAtCallee);
     }
+    if (hasProgramExited())
+      return;
 
     CurrentFrame->ResolvedCallee = Callee;
     ArrayRef<AnyValue> Args = CalleeArgs;
