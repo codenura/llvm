@@ -318,7 +318,6 @@ int test_return_ternary(bool c) {
 
 // LLVM-LABEL: define dso_local noundef i32 @_Z19test_return_ternaryb(
 // LLVM-SAME: personality ptr @__gxx_personality_v0
-// LLVM:         %[[RETVAL:.*]] = alloca i32
 // LLVM:         %[[TMPA:.*]] = alloca %struct.A
 // LLVM:         %[[ACTA:.*]] = alloca i8
 // LLVM:         %[[TMPB:.*]] = alloca %struct.B
@@ -340,7 +339,7 @@ int test_return_ternary(bool c) {
 // LLVM:         store i8 1, ptr %[[ACTB]], align 1
 // LLVM:         %[[CALLB:.*]] = invoke {{.*}} i32 @_ZN1B3getEv({{.*}} %[[TMPB]])
 // LLVM-NEXT:            to label %{{.*}} unwind label %[[LPAD]]
-// LLVM:         store i32 %{{.*}}, ptr %[[RETVAL]]
+// LLVM:         %[[RET:.*]] = phi i32
 // Normal cleanup: check both active flags.
 // LLVM:         %{{.*}} = load i8, ptr %[[ACTB]]
 // LLVM:         br i1 %{{.*}}, label %[[DTOR_B:.*]], label %[[SKIP_DTOR_B:.*]]
@@ -366,7 +365,6 @@ int test_return_ternary(bool c) {
 // LLVM:         call void @_ZN1AD1Ev({{.*}} %[[TMPA]])
 // LLVM:       [[EH_SKIP_DTOR_A]]:
 // LLVM:         resume { ptr, i32 }
-// LLVM:         %[[RET:.*]] = load i32, ptr %[[RETVAL]]
 // LLVM:         ret i32 %[[RET]]
 
 // OGCG-LABEL: define dso_local noundef i32 @_Z19test_return_ternaryb(
@@ -447,7 +445,6 @@ int test_false_positive_conditional(bool c) {
 
 // LLVM-LABEL: define dso_local noundef i32 @_Z31test_false_positive_conditionalb(
 // LLVM-SAME: personality ptr @__gxx_personality_v0
-// LLVM:         %[[RETVAL:.*]] = alloca i32
 // LLVM:         %[[TMP:.*]] = alloca %struct.S
 // The constructor is call — no active EH cleanup yet.
 // LLVM:         call void @_ZN1SC1Ev({{.*}} %[[TMP]])
@@ -457,7 +454,6 @@ int test_false_positive_conditional(bool c) {
 // LLVM:       [[GET_CONT]]:
 // LLVM:         %[[CMP:.*]] = icmp ne i32 %[[VAL]], 0
 // LLVM:         %[[SEL:.*]] = select i1 %[[CMP]], i32 1, i32 2
-// LLVM:         store i32 %[[SEL]], ptr %[[RETVAL]]
 // Normal path: unconditional destructor.
 // LLVM:         call void @_ZN1SD1Ev({{.*}} %[[TMP]])
 // EH path: landingpad + unconditional destructor + resume.
@@ -466,8 +462,7 @@ int test_false_positive_conditional(bool c) {
 // LLVM-NEXT:            cleanup
 // LLVM:         call void @_ZN1SD1Ev({{.*}} %[[TMP]])
 // LLVM:         resume { ptr, i32 }
-// LLVM:         %[[RET:.*]] = load i32, ptr %[[RETVAL]]
-// LLVM:         ret i32 %[[RET]]
+// LLVM:         ret i32 %[[SEL]]
 
 // OGCG-LABEL: define dso_local noundef i32 @_Z31test_false_positive_conditionalb(
 // OGCG-SAME: personality ptr @__gxx_personality_v0
