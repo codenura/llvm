@@ -8,7 +8,8 @@ define void @copyable_mask_lane(ptr %r, ptr %x, ptr %y, i32 %n, ptr %out) {
 ; CHECK-NEXT:    [[CMP:%.*]] = icmp sgt i32 [[N]], 0
 ; CHECK-NEXT:    tail call void @llvm.assume(i1 [[CMP]])
 ; CHECK-NEXT:    [[TMP0:%.*]] = insertelement <2 x i32> <i32 poison, i32 1>, i32 [[N]], i64 0
-; CHECK-NEXT:    [[TMP1:%.*]] = shufflevector <2 x i32> [[TMP0]], <2 x i32> poison, <4 x i32> <i32 1, i32 0, i32 0, i32 0>
+; CHECK-NEXT:    [[TMP1:%.*]] = zext nneg <2 x i32> [[TMP0]] to <2 x i64>
+; CHECK-NEXT:    [[TMP7:%.*]] = shufflevector <2 x i64> [[TMP1]], <2 x i64> poison, <4 x i32> <i32 1, i32 0, i32 0, i32 0>
 ; CHECK-NEXT:    [[N64:%.*]] = zext nneg i32 [[N]] to i64
 ; CHECK-NEXT:    br label %[[LOOP:.*]]
 ; CHECK:       [[LOOP]]:
@@ -21,7 +22,6 @@ define void @copyable_mask_lane(ptr %r, ptr %x, ptr %y, i32 %n, ptr %out) {
 ; CHECK-NEXT:    [[TMP4:%.*]] = insertelement <4 x i64> <i64 0, i64 poison, i64 poison, i64 poison>, i64 [[IV]], i64 1
 ; CHECK-NEXT:    [[TMP5:%.*]] = shufflevector <4 x i64> [[TMP4]], <4 x i64> poison, <4 x i32> <i32 0, i32 1, i32 1, i32 1>
 ; CHECK-NEXT:    [[TMP6:%.*]] = or disjoint <4 x i64> <i64 0, i64 1, i64 2, i64 3>, [[TMP5]]
-; CHECK-NEXT:    [[TMP7:%.*]] = zext <4 x i32> [[TMP1]] to <4 x i64>
 ; CHECK-NEXT:    [[TMP13:%.*]] = icmp samesign ult <4 x i64> [[TMP6]], [[TMP7]]
 ; CHECK-NEXT:    [[TMP9:%.*]] = load <4 x i8>, ptr [[PR0]], align 1
 ; CHECK-NEXT:    [[TMP10:%.*]] = icmp eq <4 x i8> [[TMP9]], zeroinitializer
@@ -136,7 +136,8 @@ define void @copyable_mask_lane_no_other_extracts(ptr %r, ptr %x, ptr %y, i32 %n
 ; CHECK-NEXT:    [[CMP:%.*]] = icmp sgt i32 [[N]], 0
 ; CHECK-NEXT:    tail call void @llvm.assume(i1 [[CMP]])
 ; CHECK-NEXT:    [[TMP0:%.*]] = insertelement <2 x i32> <i32 poison, i32 1>, i32 [[N]], i64 0
-; CHECK-NEXT:    [[TMP1:%.*]] = shufflevector <2 x i32> [[TMP0]], <2 x i32> poison, <4 x i32> <i32 1, i32 0, i32 0, i32 0>
+; CHECK-NEXT:    [[TMP1:%.*]] = zext nneg <2 x i32> [[TMP0]] to <2 x i64>
+; CHECK-NEXT:    [[TMP7:%.*]] = shufflevector <2 x i64> [[TMP1]], <2 x i64> poison, <4 x i32> <i32 1, i32 0, i32 0, i32 0>
 ; CHECK-NEXT:    [[N64:%.*]] = zext nneg i32 [[N]] to i64
 ; CHECK-NEXT:    br label %[[LOOP:.*]]
 ; CHECK:       [[LOOP]]:
@@ -149,7 +150,6 @@ define void @copyable_mask_lane_no_other_extracts(ptr %r, ptr %x, ptr %y, i32 %n
 ; CHECK-NEXT:    [[TMP4:%.*]] = insertelement <4 x i64> <i64 0, i64 poison, i64 poison, i64 poison>, i64 [[IV]], i64 1
 ; CHECK-NEXT:    [[TMP5:%.*]] = shufflevector <4 x i64> [[TMP4]], <4 x i64> poison, <4 x i32> <i32 0, i32 1, i32 1, i32 1>
 ; CHECK-NEXT:    [[TMP6:%.*]] = or disjoint <4 x i64> <i64 0, i64 1, i64 2, i64 3>, [[TMP5]]
-; CHECK-NEXT:    [[TMP7:%.*]] = zext <4 x i32> [[TMP1]] to <4 x i64>
 ; CHECK-NEXT:    [[TMP13:%.*]] = icmp samesign ult <4 x i64> [[TMP6]], [[TMP7]]
 ; CHECK-NEXT:    [[TMP9:%.*]] = load <4 x i8>, ptr [[PR0]], align 1
 ; CHECK-NEXT:    [[TMP10:%.*]] = icmp eq <4 x i8> [[TMP9]], zeroinitializer
