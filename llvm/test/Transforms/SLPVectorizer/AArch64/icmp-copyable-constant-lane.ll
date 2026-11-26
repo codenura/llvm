@@ -12,7 +12,8 @@ define void @mask_with_constant_lane(ptr %r, ptr %x, i32 %n, ptr %out) {
 ; CHECK-NEXT:    br i1 [[CMP110]], label %[[FOR_BODY_PREHEADER:.*]], label %[[FOR_COND_CLEANUP:.*]]
 ; CHECK:       [[FOR_BODY_PREHEADER]]:
 ; CHECK-NEXT:    [[TMP0:%.*]] = insertelement <2 x i32> <i32 poison, i32 1>, i32 [[N]], i64 0
-; CHECK-NEXT:    [[TMP1:%.*]] = shufflevector <2 x i32> [[TMP0]], <2 x i32> poison, <4 x i32> <i32 1, i32 0, i32 0, i32 0>
+; CHECK-NEXT:    [[TMP1:%.*]] = zext nneg <2 x i32> [[TMP0]] to <2 x i64>
+; CHECK-NEXT:    [[TMP8:%.*]] = shufflevector <2 x i64> [[TMP1]], <2 x i64> poison, <4 x i32> <i32 1, i32 0, i32 0, i32 0>
 ; CHECK-NEXT:    [[TMP2:%.*]] = zext nneg i32 [[N]] to i64
 ; CHECK-NEXT:    br label %[[FOR_BODY:.*]]
 ; CHECK:       [[FOR_COND_CLEANUP_LOOPEXIT:.*]]:
@@ -30,7 +31,6 @@ define void @mask_with_constant_lane(ptr %r, ptr %x, i32 %n, ptr %out) {
 ; CHECK-NEXT:    [[TMP5:%.*]] = insertelement <4 x i64> <i64 0, i64 poison, i64 poison, i64 poison>, i64 [[INDVARS_IV]], i64 1
 ; CHECK-NEXT:    [[TMP6:%.*]] = shufflevector <4 x i64> [[TMP5]], <4 x i64> poison, <4 x i32> <i32 0, i32 1, i32 1, i32 1>
 ; CHECK-NEXT:    [[TMP7:%.*]] = or disjoint <4 x i64> <i64 0, i64 1, i64 2, i64 3>, [[TMP6]]
-; CHECK-NEXT:    [[TMP8:%.*]] = zext <4 x i32> [[TMP1]] to <4 x i64>
 ; CHECK-NEXT:    [[TMP9:%.*]] = icmp samesign ult <4 x i64> [[TMP7]], [[TMP8]]
 ; CHECK-NEXT:    [[TMP10:%.*]] = load <4 x i8>, ptr [[ARRAYIDX]], align 1
 ; CHECK-NEXT:    [[TMP11:%.*]] = icmp eq <4 x i8> [[TMP10]], zeroinitializer
