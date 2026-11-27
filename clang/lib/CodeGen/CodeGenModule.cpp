@@ -8081,6 +8081,8 @@ void CodeGenModule::EmitTopLevelStmt(const TopLevelStmtDecl *D) {
     llvm::Function *Fn = llvm::Function::Create(
         FnTy, llvm::GlobalValue::InternalLinkage, Name, &getModule());
 
+    SetInternalFunctionAttributes(GlobalDecl(), Fn, FnInfo);
+
     CurCGF.reset(new CodeGenFunction(*this));
     GlobalTopLevelStmtBlockInFlight.second = D;
     CurCGF->StartFunction(GlobalDecl(), RetTy, Fn, FnInfo, Args,
