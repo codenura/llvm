@@ -3258,6 +3258,14 @@ void CodeGenModule::SetLLVMFunctionAttributesForDefinition(const Decl *D,
     B.addAttribute("stack-probe-size",
                    std::to_string(CodeGenOpts.StackProbeSize));
 
+  // Set the attribute here instead of CodeGenFunction::StartFunction. Some
+  // synthetic functions (e.g. Itanium TLS wrapper) bypass StartFunction,
+  // can also get it.
+  // Inliner pass requires that the caller and callee have the same sample
+  // profile attribute according to CompatRule in Attributes.td.
+  if (!CodeGenOpts.SampleProfileFile.empty())
+    B.addAttribute("use-sample-profile");
+
   if (!CodeGenUtils::hasUnwindExceptions(LangOpts))
     B.addAttribute(llvm::Attribute::NoUnwind);
 
@@ -8072,6 +8080,8 @@ void CodeGenModule::EmitTopLevelStmt(const TopLevelStmtDecl *D) {
     llvm::FunctionType *FnTy = getTypes().GetFunctionType(FnInfo);
     llvm::Function *Fn = llvm::Function::Create(
         FnTy, llvm::GlobalValue::InternalLinkage, Name, &getModule());
+
+    SetInternalFunctionAttributes(GlobalDecl(), Fn, FnInfo);
 
     CurCGF.reset(new CodeGenFunction(*this));
     GlobalTopLevelStmtBlockInFlight.second = D;
