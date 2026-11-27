@@ -15809,8 +15809,10 @@ static SDValue tryToFoldExtOfLoad(SelectionDAG &DAG, DAGCombiner &Combiner,
       (Frozen && !Load->hasNUsesOfValue(1, 0)))
     return {};
 
-  // If this is zext nneg, see if it would make sense to treat it as a sext.
-  if (NonNegZExt) {
+  // Keep signed compares narrow if the loaded type is legal and zero-extending
+  // the load is free.
+  if (NonNegZExt && !(TLI.isTypeLegal(Load->getValueType(0)) &&
+                      TLI.isZExtFree(SDValue(Load, 0), VT))) {
     assert(ExtLoadType == ISD::ZEXTLOAD && ExtOpc == ISD::ZERO_EXTEND &&
            "Unexpected load type or opcode");
     for (SDNode *User : Load->users()) {
@@ -15821,6 +15823,13 @@ static SDValue tryToFoldExtOfLoad(SelectionDAG &DAG, DAGCombiner &Combiner,
           ExtOpc = ISD::SIGN_EXTEND;
           break;
         }
+      } else if (User->getOpcode() == ISD::SELECT_CC &&
+                 (User->getOperand(0) == SDValue(Load, 0) ||
+                  User->getOperand(1) == SDValue(Load, 0)) &&
+                 ISD::isSignedIntSetCC(User->getOperandCondCode(4))) {
+        ExtLoadType = ISD::SEXTLOAD;
+        ExtOpc = ISD::SIGN_EXTEND;
+        break;
       }
     }
   }
