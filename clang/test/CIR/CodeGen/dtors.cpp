@@ -79,7 +79,6 @@ bool test_temp_or() { return make_temp(1) || make_temp(2); }
 // CIR:   cir.return %[[RETVAL]]
 
 // LLVM: define{{.*}} i1 @_Z12test_temp_orv(){{.*}} {
-// LLVM:   %[[RETVAL:.*]] = alloca i8
 // LLVM:   %[[REF_TMP0:.*]] = alloca %struct.B
 // LLVM:   %[[REF_TMP1:.*]] = alloca %struct.B
 // LLVM:   %[[CLEANUP_COND:.*]] = alloca i8
@@ -177,7 +176,6 @@ bool test_temp_and() { return make_temp(1) && make_temp(2); }
 // CIR:   cir.return %[[RETVAL]]
 
 // LLVM: define{{.*}} i1 @_Z13test_temp_andv(){{.*}} {
-// LLVM:   %[[RETVAL:.*]] = alloca i8{{.*}}
 // LLVM:   %[[REF_TMP0:.*]] = alloca %struct.B{{.*}}
 // LLVM:   %[[REF_TMP1:.*]] = alloca %struct.B{{.*}}
 // LLVM:   %[[CLEANUP_COND:.*]] = alloca i8{{.*}}
@@ -202,9 +200,7 @@ bool test_temp_and() { return make_temp(1) && make_temp(2); }
 // LLVM:   br label %[[DONE]]
 // LLVM: [[DONE]]:
 // LLVM:   call void @_ZN1BD2Ev(ptr {{.*}} %[[REF_TMP0]])
-// LLVM:   %[[RET_LOAD:.*]] = load i8, ptr %[[RETVAL]], align 1
-// LLVM:   %[[RET_TRUNC:.*]] = trunc i8 %[[RET_LOAD]] to i1
-// LLVM:   ret i1 %[[RET_TRUNC]]
+// LLVM:   ret i1 %[[RESULT]]
 
 // OGCG: define {{.*}} i1 @_Z13test_temp_andv()
 // OGCG: [[ENTRY:.*]]:

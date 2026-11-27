@@ -274,7 +274,6 @@ int test_return_ternary(bool c) {
 // CIR:   cir.return %[[RET]] : !s32i
 
 // LLVMCIR-LABEL: define dso_local noundef i32 @_Z19test_return_ternaryb(
-// LLVMCIR:         %[[RETVAL:.*]] = alloca i32
 // LLVMCIR:         %{{.*}} = alloca i8
 // LLVMCIR:         %[[TMPA:.*]] = alloca %struct.A
 // LLVMCIR:         %[[ACTA:.*]] = alloca i8
@@ -301,7 +300,6 @@ int test_return_ternary(bool c) {
 // LLVMCIR:         %[[PHI:.*]] = phi i32 [ %[[CALLB]], %[[CONSTRUCT_B]] ], [ %[[CALLA]], %[[CONSTRUCT_A]] ]
 // LLVMCIR:         br label %[[STORE_RET:.*]]
 // LLVMCIR:       [[STORE_RET]]:
-// LLVMCIR:         store i32 %[[PHI]], ptr %[[RETVAL]]
 // LLVMCIR:         br label %[[CLEANUP_B:.*]]
 // LLVMCIR:       [[CLEANUP_B]]:
 // LLVMCIR:         %[[ACTIVE_BYTE_B:.*]] = load i8, ptr %[[ACTB]]
@@ -318,8 +316,7 @@ int test_return_ternary(bool c) {
 // LLVMCIR:         call void @_ZN1AD1Ev({{.*}} %[[TMPA]])
 // LLVMCIR:         br label %[[SKIP_DTOR_A]]
 // LLVMCIR:       [[SKIP_DTOR_A]]:
-// LLVMCIR:         %[[RET:.*]] = load i32, ptr %[[RETVAL]]
-// LLVMCIR:         ret i32 %[[RET]]
+// LLVMCIR:         ret i32 %[[PHI]]
 
 // OGCG-LABEL: define dso_local noundef i32 @_Z19test_return_ternaryb(
 // OGCG:       [[ENTRY:.*]]:
@@ -381,7 +378,6 @@ int test_false_positive_conditional(bool c) {
 // CIR:   }
 
 // LLVMCIR-LABEL: define dso_local noundef i32 @_Z31test_false_positive_conditionalb(
-// LLVMCIR:         %[[RETVAL:.*]] = alloca i32
 // LLVMCIR:         %[[TMP:.*]] = alloca %struct.S
 // LLVMCIR:         call void @_ZN1SC1Ev({{.*}} %[[TMP]])
 // LLVMCIR:         br label %[[BODY:.*]]
@@ -389,14 +385,12 @@ int test_false_positive_conditional(bool c) {
 // LLVMCIR:         %[[VAL:.*]] = call {{.*}} i32 @_ZN1S3getEv({{.*}} %[[TMP]])
 // LLVMCIR:         %[[CMP:.*]] = icmp ne i32 %[[VAL]], 0
 // LLVMCIR:         %[[SEL:.*]] = select i1 %[[CMP]], i32 1, i32 2
-// LLVMCIR:         store i32 %[[SEL]], ptr %[[RETVAL]]
 // LLVMCIR:         br label %[[DTOR:.*]]
 // LLVMCIR:       [[DTOR]]:
 // LLVMCIR:         call void @_ZN1SD1Ev({{.*}} %[[TMP]])
 // LLVMCIR:         br label %[[EXIT:.*]]
 // LLVMCIR:       [[EXIT]]:
-// LLVMCIR:         %[[RET:.*]] = load i32, ptr %[[RETVAL]]
-// LLVMCIR:         ret i32 %[[RET]]
+// LLVMCIR:         ret i32 %[[SEL]]
 
 // OGCG-LABEL: define dso_local noundef i32 @_Z31test_false_positive_conditionalb(
 // OGCG:         call void @_ZN1SC1Ev({{.*}} %[[TMP:.*]])
