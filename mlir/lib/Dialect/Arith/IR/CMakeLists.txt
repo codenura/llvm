@@ -24,13 +24,16 @@ add_mlir_dialect_library(MLIRArithDialect
   MLIRArithOpsInterfacesIncGen
 
   LINK_LIBS PUBLIC
+  MLIRAnalysisBase
   MLIRCastInterfaces
+  MLIRDataLayoutInterfaces
   MLIRDialect
   MLIRInferIntDivisibilityOpInterface
   MLIRInferIntRangeCommon
   MLIRInferIntRangeInterface
   MLIRInferTypeOpInterface
   MLIRIR
+  MLIRPass
   MLIRSideEffectInterfaces
   MLIRUBDialect
   )
