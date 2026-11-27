@@ -102,6 +102,44 @@ define i128 @bitcast_shuf_narrow_element_wrong_type(<4 x i32> %v) {
   ret i128 %r
 }
 
+; Negative tests - pointer elements
+
+define <2 x ptr> @bitcast_shuf_byte_to_ptr(<2 x b64> %v) {
+; CHECK-LABEL: define <2 x ptr> @bitcast_shuf_byte_to_ptr(
+; CHECK-SAME: <2 x b64> [[V:%.*]]) #[[ATTR0]] {
+; CHECK-NEXT:    [[SHUF:%.*]] = shufflevector <2 x b64> [[V]], <2 x b64> poison, <2 x i32> <i32 1, i32 0>
+; CHECK-NEXT:    [[R:%.*]] = bitcast <2 x b64> [[SHUF]] to <2 x ptr>
+; CHECK-NEXT:    ret <2 x ptr> [[R]]
+;
+  %shuf = shufflevector <2 x b64> %v, <2 x b64> poison, <2 x i32> <i32 1, i32 0>
+  %r = bitcast <2 x b64> %shuf to <2 x ptr>
+  ret <2 x ptr> %r
+}
+
+define <2 x b64> @bitcast_shuf_ptr_to_byte(<2 x ptr> %v) {
+; CHECK-LABEL: define <2 x b64> @bitcast_shuf_ptr_to_byte(
+; CHECK-SAME: <2 x ptr> [[V:%.*]]) #[[ATTR0]] {
+; CHECK-NEXT:    [[SHUF:%.*]] = shufflevector <2 x ptr> [[V]], <2 x ptr> poison, <2 x i32> <i32 1, i32 0>
+; CHECK-NEXT:    [[R:%.*]] = bitcast <2 x ptr> [[SHUF]] to <2 x b64>
+; CHECK-NEXT:    ret <2 x b64> [[R]]
+;
+  %shuf = shufflevector <2 x ptr> %v, <2 x ptr> poison, <2 x i32> <i32 1, i32 0>
+  %r = bitcast <2 x ptr> %shuf to <2 x b64>
+  ret <2 x b64> %r
+}
+
+define <2 x ptr> @bitcast_shuf_ptr_to_ptr(<2 x ptr> %v) {
+; CHECK-LABEL: define <2 x ptr> @bitcast_shuf_ptr_to_ptr(
+; CHECK-SAME: <2 x ptr> [[V:%.*]]) #[[ATTR0]] {
+; CHECK-NEXT:    [[SHUF:%.*]] = shufflevector <2 x ptr> [[V]], <2 x ptr> poison, <2 x i32> <i32 1, i32 0>
+; CHECK-NEXT:    [[R:%.*]] = bitcast <2 x ptr> [[SHUF]] to <2 x ptr>
+; CHECK-NEXT:    ret <2 x ptr> [[R]]
+;
+  %shuf = shufflevector <2 x ptr> %v, <2 x ptr> poison, <2 x i32> <i32 1, i32 0>
+  %r = bitcast <2 x ptr> %shuf to <2 x ptr>
+  ret <2 x ptr> %r
+}
+
 ; Widen shuffle elements
 
 define <4 x i32> @bitcast_shuf_wide_element(<8 x i16> %v) {
