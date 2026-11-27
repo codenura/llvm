@@ -43,8 +43,8 @@ public:
   FailureOr<SmallVector<char, 0>> compileToBinary(StringRef asmStr,
                                                   StringRef inputFormat);
 
-  /// Returns the GPU compiler version info, or an empty string if
-  /// the compiler is not found.
+  /// Returns the GPU compiler version info, or an empty string if the version
+  /// can't be determined.
   static std::string
   getCompilerInfo(const gpu::TargetOptions &targetOptions = {});
 
