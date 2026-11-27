@@ -528,6 +528,19 @@ bool MachineCombinerImpl::combineInstructions(MachineBasicBlock *MBB) {
   bool DoRegPressureReduce =
       TII->shouldReduceRegisterPressure(MBB, RegClassInfo);
 
+  // A fused multiply-add may end an FP accumulation chain, so revisit it. The
+  // block resources are cached apart from the trace and are recomputed unless
+  // the trace is updated incrementally, which keeps large blocks linear.
+  auto RevisitFusedFMA = [&](MachineInstr &NewRoot) {
+    std::optional<TargetInstrInfo::FMAChainLinkInfo> Info =
+        TII->getFMAChainLinkInfo(NewRoot);
+    if (!Info || !Info->isFused())
+      return;
+    BlockIter = NewRoot.getIterator();
+    if (!IncrementalUpdate)
+      Traces->invalidate(MBB);
+  };
+
   while (BlockIter != MBB->end()) {
     auto &MI = *BlockIter++;
     SmallVector<unsigned, 16> Patterns;
@@ -634,6 +647,7 @@ bool MachineCombinerImpl::combineInstructions(MachineBasicBlock *MBB) {
         LLVM_DEBUG(dbgs() << "\t Replacing due to throughput pattern in loop\n");
         insertDeleteInstructions(MBB, MI, InsInstrs, DelInstrs, TraceEnsemble,
                                  RegUnits, TII, P, IncrementalUpdate);
+        RevisitFusedFMA(*InsInstrs.back());
         // Eagerly stop after the first pattern fires.
         Changed = true;
         break;
@@ -667,6 +681,7 @@ bool MachineCombinerImpl::combineInstructions(MachineBasicBlock *MBB) {
 
           insertDeleteInstructions(MBB, MI, InsInstrs, DelInstrs, TraceEnsemble,
                                    RegUnits, TII, P, IncrementalUpdate);
+          RevisitFusedFMA(*InsInstrs.back());
 
           // Eagerly stop after the first pattern fires.
           Changed = true;
