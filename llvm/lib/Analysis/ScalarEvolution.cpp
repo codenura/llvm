@@ -4956,6 +4956,35 @@ void ScalarEvolution::inferNoWrapViaConstantRanges(const SCEVAddRecExpr *AR) {
   }
 }
 
+void ScalarEvolution::inferNoWrapFlagsOrQueue(const SCEVAddRecExpr *AR) {
+  const Loop *L = AR->getLoop();
+  // Proving these flags asks for L's trip count, and that count is exactly what
+  // is being computed higher up the stack right now. Inferring here would
+  // recurse into that computation, once per loop copy it walks through. Queue
+  // instead: getBackedgeTakenInfo(L) infers the flags once the count is final.
+  if (IsInferringNoWrapFlags) {
+    AddRecsAwaitingTripCount[L].push_back(AR);
+    return;
+  }
+  SaveAndRestore Guard(IsInferringNoWrapFlags, true);
+  inferNoWrapViaConstantRanges(AR);
+  inferQueuedNoWrapFlags(L);
+}
+
+void ScalarEvolution::inferQueuedNoWrapFlags(const Loop *L) {
+  auto It = AddRecsAwaitingTripCount.find(L);
+  if (It == AddRecsAwaitingTripCount.end())
+    return;
+  // Detach the list before inferring: inferring a flag reads ranges, and that
+  // can compute other loops' trip counts, which can rehash this map and add to
+  // it. These are the addrecs the queued inference would have seen, so infer
+  // them directly rather than routing back through inferNoWrapFlagsOrQueue().
+  SmallVector<const SCEVAddRecExpr *, 4> Queued = std::move(It->second);
+  AddRecsAwaitingTripCount.erase(It);
+  for (const SCEVAddRecExpr *AR : Queued)
+    inferNoWrapViaConstantRanges(AR);
+}
+
 SCEVFlags
 ScalarEvolution::proveNoSignedWrapViaInduction(const SCEVAddRecExpr *AR) {
   SCEVFlags Result = AR->getNoWrapFlags();
@@ -5642,7 +5671,7 @@ const SCEV *ScalarEvolution::createSimpleAffineAddRec(PHINode *PN,
   insertValueToMap(PN, PHISCEV);
 
   if (auto *AR = dyn_cast<SCEVAddRecExpr>(PHISCEV))
-    inferNoWrapViaConstantRanges(AR);
+    inferNoWrapFlagsOrQueue(AR);
 
   // We can add Flags to the post-inc expression only if we
   // know that it is *undefined behavior* for BEValueV to
@@ -5759,7 +5788,7 @@ const SCEV *ScalarEvolution::createAddRecFromPHI(PHINode *PN) {
         insertValueToMap(PN, PHISCEV);
 
         if (auto *AR = dyn_cast<SCEVAddRecExpr>(PHISCEV))
-          inferNoWrapViaConstantRanges(AR);
+          inferNoWrapFlagsOrQueue(AR);
 
         // We can add Flags to the post-inc expression only if we
         // know that it is *undefined behavior* for BEValueV to
@@ -8504,7 +8533,20 @@ ScalarEvolution::getBackedgeTakenInfo(const Loop *L) {
   // recusive call to getBackedgeTakenInfo (on a different
   // loop), which would invalidate the iterator computed
   // earlier.
-  return BackedgeTakenCounts.find(L)->second = std::move(Result);
+  BackedgeTakenCounts.find(L)->second = std::move(Result);
+
+  // L's trip count is final now, so the addrecs that were waiting for it can
+  // have their flags inferred. Re-look the entry up afterwards: inferring reads
+  // ranges, which can rehash the map.
+  inferQueuedNoWrapFlags(L);
+  auto FinalIt = BackedgeTakenCounts.find(L);
+  // Inferring those flags reads ranges, and reading a range can compute other
+  // loops' trip counts - which can forget L's count (see
+  // forgetBackedgeTakenCounts()). That never happens today, but it would turn
+  // the dereference below into end(), so assert it instead of relying on it.
+  assert(FinalIt != BackedgeTakenCounts.end() &&
+         "inferring queued flags must not forget L's trip count");
+  return FinalIt->second;
 }
 
 void ScalarEvolution::forgetAllLoops() {
@@ -8516,6 +8558,7 @@ void ScalarEvolution::forgetAllLoops() {
   BackedgeTakenCounts.clear();
   PredicatedBackedgeTakenCounts.clear();
   BECountUsers.clear();
+  AddRecsAwaitingTripCount.clear();
   LoopPropertiesCache.clear();
   ConstantEvolutionLoopExitValue.clear();
   ValueExprMap.clear();
@@ -13965,6 +14008,7 @@ ScalarEvolution::ScalarEvolution(ScalarEvolution &&Arg)
       PendingMerges(std::move(Arg.PendingMerges)),
       ConstantMultipleCache(std::move(Arg.ConstantMultipleCache)),
       BackedgeTakenCounts(std::move(Arg.BackedgeTakenCounts)),
+      AddRecsAwaitingTripCount(std::move(Arg.AddRecsAwaitingTripCount)),
       PredicatedBackedgeTakenCounts(
           std::move(Arg.PredicatedBackedgeTakenCounts)),
       BECountUsers(std::move(Arg.BECountUsers)),
@@ -14523,6 +14567,8 @@ void ScalarEvolution::forgetBackedgeTakenCounts(const Loop *L,
     }
     BECounts.erase(It);
   }
+  if (!Predicated)
+    AddRecsAwaitingTripCount.erase(L);
 }
 
 void ScalarEvolution::forgetMemoizedResults(ArrayRef<SCEVUse> SCEVs) {
